@@ -1,0 +1,21 @@
+
+【cagesV1.0.py】 更新日期：2025.5.22
+1、输出文件分为两个，一个计数，一个细节；
+2、单环不计入 incomplete_cup 中;单环不参与后续计算（加入if cup_lists的条件）
+
+【cagesV2.0.py】 更新日期：2025.5.23
+1、complete_cup 增加current所有氢键对都共享的条件；加入每个环内部互联的条件；
+2、严谨归类complete cup 和 incomplete cup;
+
+【cagesV2.1.py】 更新日期：2025.5.26
+1、complete_cups和incomplete内部排除重复, 主要是incomplete
+
+【cagesV2.2.py】 更新日期：2025.5.30
+1、增加绘制云图的输出文件。云图的横坐标为帧数，纵坐标为盒子z轴长度，颜色深浅代表数量。
+2、涉及到position的计算，加入周期性边界函数（将所有原子坐标调整到参考点附近的最小镜像位置。
+note: 周期性边界条件处理函数def pbc_adjusted_pos()有问题。当处理ring时没问题；当处理cage时，current和所有cup rings要选择同一参考点计算min vector，否则会导致这些团簇分离。
+
+【cagesV2.3.py】 更新日期：2025.7.3
+1、基于complete cup实现完整笼识别
+2、识别笼中客体分子
+3、更改周期性边界条件处理方式

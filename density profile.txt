@@ -1,0 +1,6 @@
+gmx density -f prod.xtc -n index.ndx -s prod.tpr -d z -sl 300 -center -b 20 -e 100  -o density.xvg
+
+gmx rdf -f prod.xtc -s prod.tpr -n C.ndx -ref C -sel C -b 5000 -e 10000 -cut 0.1 -rmax 2.5 -o rdf.vxg
+
+#此命令与python计算出的结果一致，但计算速度慢很多
+gmx msd -f prod.xtc -s prod.tpr -n C.ndx -b 0 -e 1000000 -trestart 20 -beginfit 0 -endfit 1000000 -o msd_C.xvg  
