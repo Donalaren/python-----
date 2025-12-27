@@ -1,0 +1,277 @@
+import numpy as np
+import MDAnalysis as mda
+from MDAnalysis.analysis.hydrogenbonds.hbond_analysis import HydrogenBondAnalysis as HBA
+from MDAnalysis.analysis import distances
+from multiprocessing import Pool
+from tqdm import tqdm
+import warnings
+warnings.filterwarnings('ignore')
+
+class WaterAnalyzer:
+    def __init__(self, topology, trajectory, residue_range=(1057, 1152)):
+        """
+        初始化分析器
+        
+        Parameters:
+        -----------
+        topology : str
+            拓扑文件路径
+        trajectory : str
+            轨迹文件路径
+        residue_range : tuple
+            残基范围 (start, end)
+        """
+        # 加载轨迹
+        print("加载轨迹...")
+        self.u = mda.Universe(topology, trajectory)
+        
+        # 选择残基1057-1152的水分子
+        self.residue_range = residue_range
+        self.water_selection = f"resid {residue_range[0]}:{residue_range[1]} and name OW"
+        self.water_selection_H = f"resid {residue_range[0]}:{residue_range[1]} and name HW1 HW2"
+        self.selected_waters = self.u.select_atoms(self.water_selection)
+        self.selected_waters_H = self.u.select_atoms(self.water_selection_H)
+        
+        # 获取所有水分子（用于氢键计算）
+        self.all_waters = self.u.select_atoms("name OW")
+        
+        # 存储初始结构信息
+        self.initial_frame_data = {}
+        self.water_classes = {}  # 存储每个水分子的类别
+        
+        print(f"轨迹中共有 {len(self.all_waters)} 个水分子")
+        print(f"选定 {len(self.selected_waters)} 个水分子 (残基 {residue_range[0]}-{residue_range[1]})")
+        print(f"轨迹总帧数: {len(self.u.trajectory)}")
+        
+        # 氢键分析的原子组
+        self.donor_atoms = self.u.select_atoms("name HW1 HW2")
+        self.acceptor_atoms = self.u.select_atoms("name OW")
+    
+    def calculate_hydrogen_bonds(self, frame_idx):
+        """使用MDAnalysis的HydrogenBondAnalysis计算氢键"""
+        # 设置当前帧
+        self.u.trajectory[frame_idx]
+        
+        # 获取选定水分子的氧原子索引
+        selected_oxygen_indices = set(water.index for water in self.selected_waters)
+        
+        # 创建氢键分析对象
+        hbonds = HBA(
+            universe=self.u,
+            donors_sel="name OW",  # 给体：水分子氧（连接到氢）
+            hydrogens_sel="name HW1 HW2",  # 氢原子
+            acceptors_sel="name OW",  # 受体：水分子氧
+            d_a_cutoff=3.5,  # 氧-氧距离 cutoff
+            d_h_a_angle_cutoff=150,  # D-H-A角度 cutoff
+            update_selections=False
+        )
+        
+        # 运行氢键分析
+        hbonds.run(start=frame_idx, stop=frame_idx+1, verbose=False)
+        
+        # 统计每个选定水分子的氢键数
+        hbond_counts = {water.index: 0 for water in self.selected_waters}
+        h_hbond_counts = {water_H.index: 0 for water_H in self.selected_waters_H}
+        
+        # 遍历氢键结果
+        if len(hbonds.hbonds) > 0:
+            # hbonds.hbonds格式: [frame, donor_index, hydrogen_index, acceptor_index, distance, angle]
+            for hbond in hbonds.hbonds:
+                donor_idx = int(hbond[1])  # 给体氧原子索引
+                h_idx = int(hbond[2])
+                acceptor_idx = int(hbond[3])  # 受体氧原子索引
+                
+                # 如果给体氧在选定水分子中
+                if donor_idx in selected_oxygen_indices:
+                    hbond_counts[donor_idx] += 1
+                    h_hbond_counts[h_idx] += 1
+                
+                # 如果受体氧在选定水分子中
+                if acceptor_idx in selected_oxygen_indices:
+                    hbond_counts[acceptor_idx] += 1
+        self.u.trajectory[frame_idx]
+        return hbond_counts,h_hbond_counts
+        
+    def classify_waters(self,start_frame):
+        
+        # 先设置到第0帧
+        self.u.trajectory[start_frame]
+        
+        # 计算氢键数
+        hbond_counts, h_hbond_counts = self.calculate_hydrogen_bonds(start_frame)
+        
+        # 输出氢键数分布用于调试
+        hbond_values = list(hbond_counts.values())
+        unique_counts = np.unique(hbond_values)
+        
+        # 创建字典来存储各类的水分子残基号
+        class_residues = {1: [], 2: [], 3: [], 4: []}
+        
+        # 存储初始信息并分类
+        for water in self.selected_waters:
+            water_idx = water.index
+            
+            # 存储初始位置
+            self.initial_frame_data[water_idx] = {
+                'position': water.position.copy(),
+                'dipole': None,
+                'resid': water.resid,
+                'initial_hbonds': hbond_counts[water_idx]
+            }
+            
+            # 计算偶极矩矢量（从氧指向两个氢的中点）
+            h1 = self.u.select_atoms(f"resid {water.resid} and name HW1")[0]
+            h2 = self.u.select_atoms(f"resid {water.resid} and name HW2")[0]
+            h_mid = (h1.position + h2.position) / 2
+            dipole_vec = h_mid - water.position
+            dipole_norm = dipole_vec / np.linalg.norm(dipole_vec)
+            self.initial_frame_data[water_idx]['dipole'] = dipole_norm
+            
+            # 获取氢键数
+            hbonds = hbond_counts[water_idx]
+            oh1_hbonds = h_hbond_counts[water_idx+1]
+            oh2_hbonds = h_hbond_counts[water_idx+2]
+            # 分类（根据您的描述调整阈值）
+            if hbonds == 4.0:  # 第一类：4个氢键
+                # 计算OH矢量
+                self.water_classes[water_idx] = 1
+                class_residues[1].append(water.resid)
+            elif hbonds == 3.0:  # 3个氢键                
+                if oh1_hbonds == 1 and oh2_hbonds == 1:
+                    # 第二类：DDA
+                    self.water_classes[water_idx] = 2
+                    class_residues[2].append(water.resid)
+                else:
+                    # 第三类：DAA
+                    self.water_classes[water_idx] = 3
+                    class_residues[3].append(water.resid)
+            else:
+                # 第四类：氢键数较少
+                self.water_classes[water_idx] = 4
+                class_residues[4].append(water.resid)
+        
+        # 统计各类水分子数量
+        class_counts = {1: 0, 2: 0, 3: 0, 4: 0}
+        for cls in self.water_classes.values():
+            class_counts[cls] += 1
+
+        
+        # 计算并打印各类的平均氢键数
+        # for cls in [1, 2, 3, 4]:
+            # class_hbonds = [hbond_counts[idx] for idx, c in self.water_classes.items() if c == cls]
+            # if len(class_hbonds) > 0:
+                # print(f"  第{cls}类平均氢键数: {np.mean(class_hbonds):.2f}")
+        
+        # 打印各类水分子的残基号
+        #print(f"\n各类水分子残基号：")
+        for cls in [1, 2, 3, 4]:
+            if class_residues[cls]:
+                # 排序并去重
+                sorted_residues = sorted(set(class_residues[cls]))
+                # 将列表分成多行显示，每行显示20个残基号
+                #print(f"  第{cls}类残基号 ({len(sorted_residues)}个):")
+                for i in range(0, len(sorted_residues), 20):
+                    line_residues = sorted_residues[i:i+20]
+                    #print(f"    {line_residues}")
+            # else:
+                # print(f"  第{cls}类: 无水分子")
+        print(self.u.trajectory.time, self.u.trajectory.frame, class_counts)
+        return self.u.trajectory.time, self.u.trajectory.frame, class_counts
+    
+    def parallel_analysis(self, start_frame=0, stop_frame=None, step=1, n_workers=1):
+        """
+        并行分析轨迹
+        
+        Parameters:
+        -----------
+        start_frame : int
+            起始帧索引
+        stop_frame : int or None
+            结束帧索引（不包括），None表示到最后一帧
+        step : int
+            步长，每隔step帧分析一次
+        n_workers : int
+            并行工作进程数
+        """
+        print("开始分析轨迹...")
+        
+        # 获取总帧数
+        n_frames = len(self.u.trajectory)
+        
+        # 设置结束帧
+        if stop_frame is None:
+            stop_frame = n_frames
+        elif stop_frame > n_frames:
+            print(f"警告: stop_frame({stop_frame})大于总帧数({n_frames})，将使用总帧数")
+            stop_frame = n_frames
+        
+        # 准备帧索引列表
+        frame_indices = list(range(start_frame, stop_frame, step))
+        
+        print(f"分析范围: 第{start_frame}帧到第{stop_frame-1}帧，步长{step}")
+        print(f"共分析 {len(frame_indices)} 帧")
+        
+        # 如果帧数较少，不使用并行
+        if len(frame_indices) < 10 or n_workers <= 1:
+            print("使用串行分析...")
+            results = []
+            for frame_idx in tqdm(frame_indices, desc="分析进度"):
+                results.append(self.classify_waters(frame_idx))
+        else:
+            # 使用多进程并行处理
+            print(f"使用 {n_workers} 个进程并行分析...")
+            pool = Pool(72)
+            results = pool.map_async(self.classify_waters, frame_indices)
+            pool.close()
+            pool.join()
+            _results=results.get()
+        return _results
+
+    
+    def save_results(self, results):
+        """保存结果到文件"""
+        with open(f"interface_waterclass.txt", 'w') as f:
+            f.write("# 时间(ps) 帧数 DDAA DDA DAA DA\n")
+            for result in results:
+                time = result[0]
+                frame = result[1]
+                class_counts = result[2]
+                
+                # 将class_counts按顺序提取为列表 [1的数量, 2的数量, 3的数量, 4的数量]
+                counts = [class_counts[i] for i in sorted(class_counts.keys())]
+                
+                # 将时间、帧号和各类别数量组合成字符串，用空格分隔
+                line = f"{time} {frame} {' '.join(map(str, counts))}"
+                f.write(line + '\n')
+
+def main():
+    # 配置参数
+    topology_file = "prod_python.tpr"  # 替换为你的拓扑文件
+    trajectory_file = "prod_python.xtc"  # 替换为你的轨迹文件
+    residue_range = (1057, 1152)  # 残基范围
+    start_frame=0
+    stop_frame=10000
+    step=1
+    
+    # 创建分析器
+    analyzer = WaterAnalyzer(topology_file, trajectory_file, residue_range)
+    
+    # 在第n帧分类水分子
+    analyzer.classify_waters(start_frame)
+    
+    # 分析轨迹
+    print("\n开始分析轨迹...")
+    results = analyzer.parallel_analysis(
+        start_frame, 
+        stop_frame,  # 先分析前100帧测试
+        step, 
+        n_workers=72
+    )
+        
+    # 保存结果
+    analyzer.save_results(results)
+    
+    print("\n分析完成！")
+
+if __name__ == "__main__":
+    main()

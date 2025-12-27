@@ -420,8 +420,8 @@ def main_analysis():
     
     # 1. 请用户输入轨迹文件信息
     print("\n请输入轨迹文件信息:")
-    top_file = input("拓扑文件路径 (如: system.top, system.gro): ").strip()
-    traj_file = input("轨迹文件路径 (如: traj.xtc, traj.trr): ").strip()
+    top_file = input("拓扑文件路径 (默认prod.tpr): ").strip() or "prod.tpr"
+    traj_file = input("轨迹文件路径 (默认prod.xtc): ").strip() or "prod.xtc"
     
     # 2. 选择选区模式
     print("\n请选择选区模式:")
@@ -429,7 +429,7 @@ def main_analysis():
     print("2. 动态选区 (使用MDAnalysis原子选择语言)")
     print("3. 所有水分子")
     
-    selection_mode = input("请输入选择 (1-3): ").strip()
+    selection_mode = input("请输入选择 (1-3)(默认1): ").strip() or "1"
     
     selection_string = None
     region_bounds = None
@@ -439,7 +439,7 @@ def main_analysis():
         print("格式: x_min x_max y_min y_max z_min z_max (单位: Å)")
         print("示例: 0 20 0 20 0 20")
         
-        bounds_input = input("请输入区域边界: ").strip()
+        bounds_input = input("请输入区域边界: ").strip() or "0 10000000 0 1000000 0 6.7"
         bounds_values = list(map(float, bounds_input.split()))
         
         if len(bounds_values) != 6:
@@ -485,7 +485,7 @@ def main_analysis():
     print("2. CHARMM (原子名: O, H)")
     print("3. 其他 (自定义原子名)")
     
-    water_model = input("请输入选择 (1-3): ").strip()
+    water_model = input("请输入选择 (1-3)(默认1): ").strip() or "1"
     
     if water_model == '1':
         oh_sel = 'name OW'
@@ -561,7 +561,7 @@ def main_analysis():
     analyzer.save_results_txt(output_prefix)
     
     # 9. 简单绘图
-    plot_choice = input("\n是否绘制弛豫函数图? (y/n): ").strip().lower()
+    plot_choice = input("\n是否绘制弛豫函数图? (y/n)(默认n): ").strip().lower()
     if plot_choice == 'y':
         try:
             import matplotlib.pyplot as plt

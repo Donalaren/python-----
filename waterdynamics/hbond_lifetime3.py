@@ -493,61 +493,71 @@ class DynamicWaterHBondLifetime:
     
     def analyze_residence_time(self):
         """
-        Analyze water molecule residence time in selection region
+        分析水分子的停留时间（在选区内的持续时间）
         """
         if not self.dynamic_selection:
-            raise ValueError("Dynamic selection required")
-        
-        print(f"\nAnalyzing water residence time...")
-        
+            raise ValueError("需要动态选区信息")
+
+        print(f"\n分析水分子停留时间...")
+
+        # 存储每个氧原子在选区内的帧
         oxygen_in_region = {}
-        
-        for frame_idx in tqdm(self.frame_indices, desc="Residence time"):
+
+        # 遍历所有帧
+        for frame_idx in tqdm(self.frame_indices, desc="分析停留时间"):
+            # 获取当前帧在选区内的氧原子
             oxygens = self._get_dynamic_selection_at_frame(frame_idx, self.donor_selection)
-            
+
             for ox in oxygens:
                 idx = ox.index
                 if idx not in oxygen_in_region:
                     oxygen_in_region[idx] = []
                 oxygen_in_region[idx].append(frame_idx)
-        
+
+        # 计算每个氧原子的停留时间（连续在选区内的持续时间）
         residence_times = []
-        
+
         for idx, frames in oxygen_in_region.items():
             if len(frames) < 2:
                 continue
-            
+
+            # 排序
             frames_sorted = sorted(frames)
-            
+
+            # 找出连续区间
             intervals = []
             start = frames_sorted[0]
             current = start
-            
+
             for f in frames_sorted[1:]:
-                if f == current + self.stride:
+                if f == current + self.stride:  # 连续帧
                     current = f
                 else:
-                    duration = (current - start) * self.dt * self.stride + self.dt
+                    # 区间结束，计算停留时间
+                    frame_count = (current - start) // self.stride + 1
+                    duration = frame_count * self.dt * self.stride
                     intervals.append(duration)
                     start = f
                     current = f
-            
-            duration = (current - start) * self.dt * self.stride + self.dt
+
+            # 最后一个区间
+            frame_count = (current - start) // self.stride + 1
+            duration = frame_count * self.dt * self.stride
             intervals.append(duration)
-            
+
             residence_times.extend(intervals)
-        
+
         if residence_times:
             residence_times = np.array(residence_times)
-            print(f"  Analyzed {len(oxygen_in_region)} water molecules")
-            print(f"  Residence events: {len(residence_times)}")
-            print(f"  Average residence time: {np.mean(residence_times):.2f} ± {np.std(residence_times):.2f} ps")
-            print(f"  Median residence time: {np.median(residence_times):.2f} ps")
-            print(f"  Maximum residence time: {np.max(residence_times):.2f} ps")
-            
+            print(f"  分析 {len(oxygen_in_region)} 个水分子")
+            print(f"  停留事件数: {len(residence_times)}")
+            print(f"  平均停留时间: {np.mean(residence_times):.2f} ± {np.std(residence_times):.2f} ps")
+            print(f"  中位停留时间: {np.median(residence_times):.2f} ps")
+            print(f"  最大停留时间: {np.max(residence_times):.2f} ps")
+
             return residence_times
         else:
-            print("  No residence events found")
+            print("  未找到停留事件")
             return None
     
     def _save_parameters(self, output_prefix):
@@ -764,7 +774,7 @@ class DynamicWaterHBondLifetime:
                 ax = axes[1, 1]
                 
                 # Select example hydrogen bonds: choose top 50 with longest total lifetime
-                n_to_show = min(50, len(self.hbond_pairs))
+                n_to_show = min(100, len(self.hbond_pairs))
                 if n_to_show > 0:
                     # Calculate total lifetime (total frames present) for each hydrogen bond
                     persistence = np.sum(self.hbond_matrix, axis=1)
@@ -908,18 +918,18 @@ def main():
     parser = argparse.ArgumentParser(description='Dynamic water hydrogen bond lifetime analysis')
     parser.add_argument('-t', '--topology', default='prod.tpr', help='Topology file (.gro, .pdb, .tpr)')
     parser.add_argument('-x', '--trajectory', default='prod.xtc', help='Trajectory file (.xtc, .trr)')
-    parser.add_argument('-o', '--output', default='water_hbondlife', help='Output file prefix')
+    parser.add_argument('-o', '--output', default='water_hbondlife_0-500F_0-6.7', help='Output file prefix') #输出文件名更改
     parser.add_argument('--dt', type=float, default=2.0, help='Time interval (ps/frame)')   #每帧间隔的时间2ps/20ps
     parser.add_argument('--start', type=int, default=0, help='Starting frame index')    #起始帧
     parser.add_argument('--end', type=int, default=500, help='Ending frame index')  #结束帧
-    parser.add_argument('--stride', type=int, default=1, help='Frame stride')
-    parser.add_argument('--tau-star', type=float, default=4.0, help='Tolerance time τ* (ps)')   #容忍时间ps，先看氢键判定时序热图
-    parser.add_argument('--max_lag', default=100)   #最大帧数，影响横坐标ps=max_lag * dt
+    parser.add_argument('--stride', type=int, default=1, help='Frame stride') ###这里一般不轻易修改，会导致曲线不平滑
+    parser.add_argument('--tau-star', type=float, default=15.0, help='Tolerance time τ* (ps)')   #容忍时间ps，先看氢键判定时序热图
+    parser.add_argument('--max_lag', default=100)   #最大帧数，影响横坐标ps=max_lag * dt * stride
     parser.add_argument('--d-h-cutoff', type=float, default=2.5, help='H-A max distance (Å)')
     parser.add_argument('--angle-cutoff', type=float, default=150.0, help='D-H-A min angle (°)')
     parser.add_argument('--no-pbc', action='store_true', help='Disable PBC')
     parser.add_argument('--selection', type=str, 
-                       default='resname SOL and prop z >= 0 and prop z <= 7',
+                       default='byres name OW and prop z >= 0 and prop z <= 6.7',
                        help='Dynamic selection string (MDAnalysis syntax)')     #选区，遵循MDAnalysis语法
     
     args = parser.parse_args()
