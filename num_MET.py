@@ -38,7 +38,7 @@ def cal_num_C(frame_index):
 
 if __name__ == '__main__': 
     u = mda.Universe('prod.tpr','prod.xtc')
-    frame_values = [_.frame for _ in u.trajectory[0:50001:10]]
+    frame_values = [_.frame for _ in u.trajectory[0:-1:100]]
     del u
     pool = Pool(72)
     num_C_all_frames = pool.map_async(cal_num_C, frame_values)
