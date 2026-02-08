@@ -7,7 +7,7 @@ import numpy as np
 def cal_rdf_avg(frame_index):
     u = mda.Universe('prod.tpr','prod.xtc')
     u.trajectory[frame_index] # sets the Universe to point to that frame until the timestep next changes;之前选中的原子组中的原子位置也会更新(前提是选中原子的宇宙没被更改或删除)。
-    water = u.select_atoms('name OW')
+    water = u.select_atoms('name OW and prop z < 13 and prop z > 6.5')
     MET = u.select_atoms('name CH401', updating = True)
     """ 寻找出水中的C原子 """
     waterMET = u.atoms[[]] #定义空组
@@ -19,7 +19,7 @@ def cal_rdf_avg(frame_index):
     """ 结束 """
 
     """ 开始计算RDF """
-    irdf = rdf.InterRDF(waterMET, water,
+    irdf = rdf.InterRDF(water, water,
                     exclusion_block=(1, 1), #avoid computing the RDF to itself.
                     nbins=1250,  # default
                     range=(0.0, 25.0),  # distance in angstroms
@@ -36,7 +36,7 @@ def cal_rdf_avg(frame_index):
 
 if __name__ == '__main__': 
     u = mda.Universe('prod.tpr','prod.xtc')
-    frame_values = [_.frame for _ in u.trajectory[4000:5001:1]]
+    frame_values = [_.frame for _ in u.trajectory[14000:15001:1]]
     del u
     pool = Pool(72)
     rdf_everyframe = pool.map_async(cal_rdf_avg, frame_values)
@@ -50,7 +50,7 @@ if __name__ == '__main__':
             all_rdf.append(sublist[2])
     avg_rdf = np.mean(np.array(all_rdf), axis=0) #对一段时间内每一帧的rdf求平均
     bin = np.arange(len(bins))
-    with open('rdfc-o.txt', 'w') as file:
+    with open('rdfo-o.txt', 'w') as file:
         for i in bin:
             file.write(f'{0.1*bins[i]} {avg_rdf[i]}')
             file.write(f'\n')

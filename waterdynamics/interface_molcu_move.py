@@ -6,6 +6,7 @@ from multiprocessing import Pool
 from tqdm import tqdm
 import warnings
 warnings.filterwarnings('ignore')
+from MDAnalysis.analysis.align import rotation_matrix
 
 class WaterAnalyzer:
     def __init__(self, topology, trajectory, residue_range=(1057, 1152)):
@@ -25,6 +26,7 @@ class WaterAnalyzer:
         print("加载轨迹...")
         self.u = mda.Universe(topology, trajectory)
         
+            
         # 选择残基1057-1152的水分子
         self.residue_range = residue_range
         self.water_selection = f"resid {residue_range[0]}:{residue_range[1]} and name OW"
@@ -114,7 +116,7 @@ class WaterAnalyzer:
         
         # 先设置到第0帧
         self.u.trajectory[start_frame]
-        
+
         # 计算氢键数
         hbond_counts, h_hbond_counts = self.calculate_hydrogen_bonds(start_frame)
         
@@ -204,107 +206,7 @@ class WaterAnalyzer:
                 print(f"  第{cls}类: 无水分子")
         
         return class_counts
-    
-    # def classify_waters(self,start_frame):
-        # """在第0帧对选定水分子进行分类"""
-        # print("\n在第0帧对选定水分子进行分类...")
-        
-        # # 先设置到第0帧
-        # self.u.trajectory[start_frame]
-        # # 计算氢键数
-        # hbond_counts = self.calculate_hydrogen_bonds(start_frame)
-        
-        # # 输出氢键数分布用于调试
-        # hbond_values = list(hbond_counts.values())
-        # unique_counts = np.unique(hbond_values)
-        # print(f"氢键数分布: {dict(zip(*np.unique(hbond_values, return_counts=True)))}")
-        # print(f"平均氢键数: {np.mean(hbond_values):.2f}")
-        # print(f"最小氢键数: {np.min(hbond_values)}")
-        # print(f"最大氢键数: {np.max(hbond_values)}")
-        
-        # # 存储初始信息并分类
-        # for water in self.selected_waters:
-            # water_idx = water.index
-            
-            # # 存储初始位置
-            # self.initial_frame_data[water_idx] = {
-                # 'position': water.position.copy(),
-                # 'dipole': None,
-                # 'resid': water.resid,
-                # 'initial_hbonds': hbond_counts[water_idx]
-            # }
-            
-            # # 计算偶极矩矢量（从氧指向两个氢的中点）
-            # h1 = self.u.select_atoms(f"resid {water.resid} and name HW1")[0]
-            # h2 = self.u.select_atoms(f"resid {water.resid} and name HW2")[0]
-            # h_mid = (h1.position + h2.position) / 2
-            # dipole_vec = h_mid - water.position
-            # dipole_norm = dipole_vec / np.linalg.norm(dipole_vec)
-            # self.initial_frame_data[water_idx]['dipole'] = dipole_norm
-            
-            # # 获取氢键数
-            # hbonds = hbond_counts[water_idx]
-            
-            # # 分类（根据您的描述调整阈值）
-            # if hbonds >= 3.5:  # 第一类：大约4个氢键
-                # # 计算OH矢量
-                # oh1, oh2 = self.calculate_oh_vectors(water)
-                
-                # # 检查是否有OH矢量接近z轴正向
-                # z_axis = np.array([0, 0, 1])
-                # oh1_z_angle = np.degrees(np.arccos(np.clip(np.dot(oh1, z_axis), -1, 1)))
-                # oh2_z_angle = np.degrees(np.arccos(np.clip(np.dot(oh2, z_axis), -1, 1)))
-                
-                # # 检查OH矢量是否指向z轴正向（与z轴夹角小，且z分量>0）
-                # is_oh1_pointing_up = (oh1_z_angle < 30) and (oh1[2] > 0)
-                # is_oh2_pointing_up = (oh2_z_angle < 30) and (oh2[2] > 0)
-                
-                # if is_oh1_pointing_up or is_oh2_pointing_up:
-                    # # 第二类：大约3个氢键，且有一个OH指向z轴正向
-                    # self.water_classes[water_idx] = 2
-                # else:
-                    # # 第一类：大约4个氢键，但没有OH指向z轴正向
-                    # self.water_classes[water_idx] = 1
-            # elif hbonds >= 2.5:  # 大约3个氢键
-                # # 计算OH矢量
-                # oh1, oh2 = self.calculate_oh_vectors(water)
-                
-                # # 检查是否有OH矢量接近z轴正向
-                # z_axis = np.array([0, 0, 1])
-                # oh1_z_angle = np.degrees(np.arccos(np.clip(np.dot(oh1, z_axis), -1, 1)))
-                # oh2_z_angle = np.degrees(np.arccos(np.clip(np.dot(oh2, z_axis), -1, 1)))
-                
-                # # 检查OH矢量是否指向z轴正向（与z轴夹角小，且z分量>0）
-                # is_oh1_pointing_up = (oh1_z_angle < 30) and (oh1[2] > 0)
-                # is_oh2_pointing_up = (oh2_z_angle < 30) and (oh2[2] > 0)
-                
-                # if is_oh1_pointing_up or is_oh2_pointing_up:
-                    # # 第二类：大约3个氢键，且有一个OH指向z轴正向
-                    # self.water_classes[water_idx] = 2
-                # else:
-                    # # 第三类：大约3个氢键，但不是第二类
-                    # self.water_classes[water_idx] = 3
-            # else:
-                # # 第三类：氢键数较少
-                # self.water_classes[water_idx] = 3
-        
-        # # 统计各类水分子数量
-        # class_counts = {1: 0, 2: 0, 3: 0}
-        # for cls in self.water_classes.values():
-            # class_counts[cls] += 1
-        
-        # print(f"\n分类结果：")
-        # print(f"  第一类（约4个氢键）: {class_counts[1]} 个")
-        # print(f"  第二类（约3个氢键，OH指向z正向）: {class_counts[2]} 个")
-        # print(f"  第三类（其他）: {class_counts[3]} 个")
-        
-        # # 计算并打印各类的平均氢键数
-        # for cls in [1, 2, 3]:
-            # class_hbonds = [hbond_counts[idx] for idx, c in self.water_classes.items() if c == cls]
-            # if len(class_hbonds) > 0:
-                # print(f"  第{cls}类平均氢键数: {np.mean(class_hbonds):.2f}")
-        
-        # return class_counts
+
     
     def analyze_frame(self, frame_idx):
         """分析单帧"""
@@ -517,11 +419,11 @@ class WaterAnalyzer:
 
 def main():
     # 配置参数
-    topology_file = "prod_python.tpr"  # 替换为你的拓扑文件
-    trajectory_file = "prod_python.xtc"  # 替换为你的轨迹文件
+    topology_file = "prod.tpr"  # 替换为你的拓扑文件
+    trajectory_file = "prod.xtc"  # 替换为你的轨迹文件
     residue_range = (1057, 1152)  # 残基范围
     start_frame=0
-    stop_frame=10000
+    stop_frame=1000
     step=1
     
     # 创建分析器
